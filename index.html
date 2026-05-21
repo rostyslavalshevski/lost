@@ -1,0 +1,316 @@
+<!-- file: index.html -->
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Lost — реалістичний фон</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #001;
+    color: white;
+    font-family: sans-serif;
+  }
+  #ui {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    background: rgba(0,0,0,0.5);
+    padding: 10px;
+    border-radius: 5px;
+  }
+  #restart {
+    margin-top: 5px;
+    padding: 5px 10px;
+    background: #333;
+    color: white;
+    border: none;
+    cursor: pointer;
+  }
+  canvas {
+    display: block;
+  }
+</style>
+</head>
+<body>
+<div id="ui">
+  <div>🌙 Ніч: <span id="night">1</span></div>
+  <div>🍎 Їжі потрібно: <span id="foodNeed">3</span></div>
+  <button id="restart">Перезапустити</button>
+</div>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let keys = {};
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+const mapSize = 3000;
+let player = {x: mapSize/2, y: mapSize/2, size: 20, speed: 4};
+let camera = {x: 0, y: 0};
+let foods = [];
+let monsters = [];
+let bushes = [];
+let walls = [];
+let night = 1;
+let foodNeed = 3;
+let collected = 0;
+let gameOver = false;
+
+function random(min, max){return Math.random()*(max-min)+min;}
+
+function isNearPlayer(x, y, distance=200){
+  return Math.hypot(player.x - x, player.y - y) < distance;
+}
+
+function createObjects(){
+  foods = [];
+  monsters = [];
+  bushes = [];
+  walls = [];
+  for(let i=0;i<foodNeed*3;i++){
+    let fx, fy;
+    do {
+      fx = random(0,mapSize);
+      fy = random(0,mapSize);
+    } while(isNearPlayer(fx, fy, 200));
+    foods.push({x: fx, y: fy, size:10});
+  }
+  for(let i=0;i<night*4;i++){
+    let mx, my;
+    do {
+      mx = random(0,mapSize);
+      my = random(0,mapSize);
+    } while(isNearPlayer(mx, my, 300));
+    monsters.push({x: mx, y: my, size:20, dirX: Math.random()*2-1, dirY: Math.random()*2-1, chaseTime:0});
+  }
+  for(let i=0;i<50;i++){
+    let bx, by;
+    do {
+      bx = random(0,mapSize);
+      by = random(0,mapSize);
+    } while(isNearPlayer(bx, by, 250));
+    bushes.push({x: bx, y: by, size:40});
+  }
+  for(let i=0;i<20;i++){
+    let wx, wy;
+    do {
+      wx = random(0,mapSize);
+      wy = random(0,mapSize);
+    } while(isNearPlayer(wx, wy, 250));
+    walls.push({x: wx, y: wy, w: random(100,200), h: 30});
+  }
+}
+createObjects();
+
+function restart(){
+  night = 1;
+  foodNeed = 3;
+  collected = 0;
+  player.x = mapSize/2;
+  player.y = mapSize/2;
+  gameOver = false;
+  createObjects();
+}
+document.getElementById("restart").onclick = restart;
+
+function collidesWithObstacle(x,y,size){
+  for(let b of bushes){
+    if(Math.hypot(x-b.x,y-b.y)<b.size+size) return true;
+  }
+  for(let w of walls){
+    if(x > w.x - size && x < w.x + w.w + size && y > w.y - size && y < w.y + w.h + size) return true;
+  }
+  return false;
+}
+
+function movePlayer(){
+  let dx = 0, dy = 0;
+  if(keys["w"] || keys["ArrowUp"]) dy -= player.speed;
+  if(keys["s"] || keys["ArrowDown"]) dy += player.speed;
+  if(keys["a"] || keys["ArrowLeft"]) dx -= player.speed;
+  if(keys["d"] || keys["ArrowRight"]) dx += player.speed;
+
+  let newX = player.x + dx;
+  if(!collidesWithObstacle(newX, player.y, player.size)) player.x = newX;
+  let newY = player.y + dy;
+  if(!collidesWithObstacle(player.x, newY, player.size)) player.y = newY;
+}
+
+function updateMonsters(){
+  for(let m of monsters){
+    let dist = Math.hypot(player.x - m.x, player.y - m.y);
+    if(dist < 300){
+      m.chaseTime = 100;
+    }
+    if(m.chaseTime > 0){
+      let angle = Math.atan2(player.y - m.y, player.x - m.x);
+      let newX = m.x + Math.cos(angle)*2.5;
+      let newY = m.y + Math.sin(angle)*2.5;
+      if(!collidesWithObstacle(newX,newY,m.size)){
+        m.x = newX;
+        m.y = newY;
+      } else {
+        m.dirX = Math.sin(angle);
+        m.dirY = -Math.cos(angle);
+      }
+      m.chaseTime--;
+    } else {
+      m.x += m.dirX;
+      m.y += m.dirY;
+      if(Math.random()<0.01){
+        m.dirX = Math.random()*2-1;
+        m.dirY = Math.random()*2-1;
+      }
+      if(collidesWithObstacle(m.x,m.y,m.size)){
+        m.dirX *= -1;
+        m.dirY *= -1;
+      }
+    }
+    if(Math.hypot(player.x - m.x, player.y - m.y) < m.size + player.size){
+      gameOver = true;
+    }
+  }
+}
+
+function updateFoods(){
+  for(let i=foods.length-1;i>=0;i--){
+    let f = foods[i];
+    if(Math.hypot(player.x - f.x, player.y - f.y) < f.size + player.size){
+      foods.splice(i,1);
+      collected++;
+      if(collected>=foodNeed){
+        night++;
+        foodNeed += 2;
+        collected = 0;
+        createObjects();
+      }
+    }
+  }
+}
+
+function drawBackground(){
+  let grad = ctx.createLinearGradient(0,0,0,canvas.height);
+  grad.addColorStop(0,"#001");
+  grad.addColorStop(1,"#013");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = "white";
+  for(let i=0;i<100;i++){
+    let x = (i*37)%canvas.width;
+    let y = (i*91)%canvas.height/2;
+    ctx.fillRect(x,y,2,2);
+  }
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  camera.x = player.x - canvas.width/2;
+  camera.y = player.y - canvas.height/2;
+
+  drawBackground();
+
+  // стіни
+  ctx.fillStyle = "#555";
+  for(let w of walls){
+    ctx.fillRect(w.x - camera.x, w.y - camera.y, w.w, w.h);
+  }
+
+  // кущі
+  for(let b of bushes){
+    let bx = b.x - camera.x;
+    let by = b.y - camera.y;
+    ctx.fillStyle = "green";
+    for(let i=0;i<5;i++){
+      let angle = i * (Math.PI*2/5);
+      let cx = bx + Math.cos(angle)*b.size/2;
+      let cy = by + Math.sin(angle)*b.size/2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, b.size/2, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  // їжа (яблука)
+  for(let f of foods){
+    let fx = f.x - camera.x;
+    let fy = f.y - camera.y;
+    ctx.fillStyle = "red";
+    ctx.beginPath();
+    ctx.arc(fx, fy, f.size, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = "brown";
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - f.size);
+    ctx.lineTo(fx, fy - f.size - 5);
+    ctx.stroke();
+    ctx.fillStyle = "green";
+    ctx.beginPath();
+    ctx.arc(fx + 4, fy - f.size - 3, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // монстри
+  for(let m of monsters){
+    let mx = m.x - camera.x;
+    let my = m.y - camera.y;
+    ctx.fillStyle = "darkred";
+    ctx.beginPath();
+    ctx.ellipse(mx, my, m.size, m.size*1.2, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = "white";
+    ctx.beginPath();
+    ctx.arc(mx - 5, my - 5, 4, 0, Math.PI*2);
+    ctx.arc(mx + 5, my - 5, 4, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.arc(mx - 5, my - 5, 2, 0, Math.PI*2);
+    ctx.arc(mx + 5, my - 5, 2, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // гравець (людина)
+  let px = player.x - camera.x;
+  let py = player.y - camera.y;
+  ctx.fillStyle = "white";
+  ctx.beginPath();
+  ctx.arc(px, py - 15, 7, 0, Math.PI*2); // голова
+  ctx.fill();
+  ctx.fillRect(px - 3, py - 15, 6, 20); // тіло
+  ctx.fillRect(px - 8, py - 10, 5, 15); // ліва рука
+  ctx.fillRect(px + 3, py - 10, 5, 15); // права рука
+  ctx.fillRect(px - 5, py + 5, 4, 10); // ліва нога
+  ctx.fillRect(px + 1, py + 5, 4, 10); // права нога
+
+  document.getElementById("night").textContent = night;
+  document.getElementById("foodNeed").textContent = foodNeed - collected;
+
+  if(gameOver){
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = "white";
+    ctx.font = "40px sans-serif";
+    ctx.fillText("Тебе спіймали! Натисни 'Перезапустити'", canvas.width/2 - 300, canvas.height/2);
+  }
+}
+
+function gameLoop(){
+  if(!gameOver){
+    movePlayer();
+    updateMonsters();
+    updateFoods();
+  }
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+gameLoop();
+</script>
+</body>
+</html>
